@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<title>Protein Scanner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE quick and plain, a tool held in one hand in a grocery aisle
+   IDEA the black and white nutrition facts table itself
+   PICTURE the live camera with a label shaped frame, the log below it set like a label
+   COLOUR and TYPE black camera field, white log, one red accent for a new reading; Archivo heavy like label type
+   LAYOUT camera on top, log table below, nothing else */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121314);--ink:light-dark(#0b0b0c,#f3f3f1);--mute:light-dark(#5f6269,#a4a6ad);--line:light-dark(#0b0b0c,#f3f3f1);--soft:light-dark(#ecece8,#26282c);--acc:#e0302a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.cam{position:relative;height:58vh;height:58svh;min-height:300px;background:#0b0b0c;overflow:hidden}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame{position:absolute;left:7%;right:7%;top:12%;bottom:8%;border:2.5px solid rgba(255,255,255,.9);border-radius:14px;box-shadow:0 0 0 100vmax rgba(0,0,0,.38);transition:border-color .15s,box-shadow .15s}
+.frame.hit{border-color:var(--acc);box-shadow:0 0 0 100vmax rgba(224,48,42,.28)}
+.pill{position:absolute;left:50%;top:max(12px,env(safe-area-inset-top));transform:translateX(-50%);max-width:92%;padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font-size:15px;font-weight:700;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;text-align:center;padding:24px}
+.start[hidden]{display:none}
+.start p{margin:0;max-width:30ch;color:#d6d6d3}
+button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.go{min-height:56px;padding:0 28px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-weight:700;font-size:18px}
+.go:focus-visible,.x:focus-visible,.clr:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+</style>
+<section class="cam">
+  <video id="v" playsinline muted autoplay></video>
+  <div class="frame" id="frame"></div>
+  <div class="pill" id="pill">Starting camera…</div>
+  <div class="start" id="start" hidden>
+    <p id="startMsg">Allow the camera, then hold a nutrition table inside the frame</p>
+    <button class="go" id="go" type="button">Start camera</button>
+  </div>
+</section>
+
+<style>
+.log{padding:18px max(16px,env(safe-area-inset-left)) max(28px,env(safe-area-inset-bottom));max-width:640px;margin:0 auto}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:10px solid var(--line);padding-bottom:6px}
+h1{margin:0;font-size:32px;line-height:1.05;font-weight:900;letter-spacing:-.01em}
+.clr{min-height:44px;padding:0 4px;border:0;background:none;color:var(--mute);font-size:15px;font-weight:700}
+.clr.arm{color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:10px 0;border-bottom:1px solid var(--soft);vertical-align:middle}
+td.n{width:2.2em;color:var(--mute);font-size:15px}
+td.p{width:5.5em;font-size:24px;font-weight:900;white-space:nowrap}
+td.s{color:var(--mute);font-size:15px;padding-right:8px}
+td.d{width:44px;text-align:right}
+tr.new td{animation:flash 1.2s ease-out}
+@keyframes flash{from{background:rgba(224,48,42,.18)}to{background:transparent}}
+tfoot td{border-bottom:0;border-top:4px solid var(--line);padding-top:10px;font-weight:900}
+tfoot td.t{font-size:18px}
+.x{width:44px;height:44px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:22px;line-height:1}
+.empty{margin:18px 0 0;color:var(--mute)}
+.note{margin:22px 0 0;color:var(--mute);font-size:13px}
+</style>
+<section class="log">
+  <div class="head"><h1>Protein</h1><button class="clr" id="clr" type="button" hidden>Clear all</button></div>
+  <table id="tbl" aria-live="polite">
+    <tbody id="rows"></tbody>
+    <tfoot id="foot" hidden><tr><td></td><td class="p" id="sum"></td><td class="t" colspan="2">Total</td></tr></tfoot>
+  </table>
+  <p class="empty" id="empty">Readings show up here. Hold a label in the frame until it beeps or flashes, then move to the next one.</p>
+  <p class="note">Protein is per serving as printed on the label. Reading happens on your phone, nothing is uploaded.</p>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const v = $('v'), frameEl = $('frame'), pill = $('pill'), start = $('start'), startMsg = $('startMsg'), go = $('go');
+  const rowsEl = $('rows'), foot = $('foot'), sum = $('sum'), empty = $('empty'), clr = $('clr');
+
+  /* ---------- label parsing ---------- */
+  function grams(s) {
+    if (!s) return null;
+    s = s.replace(/[Oo](?=\s*[g9]\b)/g, '0').replace(/(^|\s)[lI|](?=\s*g\b)/g, '$11');
+    // a real "g" first, then a g that OCR read as 9 or q after a space
+    const m = s.match(/(<\s*)?(\d{1,3}(?:[.,]\d{1,2})?)\s*g(?![a-z])/i) ||
+              s.match(/(<\s*)?(\d{1,3}(?:[.,]\d{1,2})?)\s+[9q](?![0-9a-z])/i);
+    if (!m) return null;
+    const val = parseFloat(m[2].replace(',', '.'));
+    if (!(val >= 0 && val <= 100)) return null;
+    return (m[1] ? '<' : '') + String(val);
+  }
+  function parseLabel(text) {
+    const lines = text.split(/\n/).map(s => s.replace(/\s+/g, ' ').replace(/^[^A-Za-z0-9<]+/, '').trim()).filter(Boolean);
+    let protein = null, serving = null;
+    for (let i = 0; i < lines.length; i++) {
+      const L = lines[i];
+      if (protein === null) {
+        const m = L.match(/pr[o0][a-z0-9][eéèêc][il1|!]n/i);
+        if (m) {
+          let val = grams(L.slice(m.index + m[0].length));
+          if (val === null && lines[i + 1] && !/[a-z]{4}/i.test(lines[i + 1].slice(0, 6))) val = grams(lines[i + 1]);
+          if (val !== null) protein = val;
+        }
+      }
+      if (serving === null) {
+        const s = L.match(/serving size\s*[:.]?\s*(.+?)\s*[|\]]*$/i) ||
+                  L.match(/^(?:per|pour)\s+(.+?)(?:\s*[\/|]\s*pour\b.*)?\s*[|\]]*$/i);
+        if (s) serving = s[1].trim().slice(0, 40);
+      }
+    }
+    return { protein, serving };
+  }
+
+  /* ---------- the log table ---------- */
+  let rows = [];
+  try { rows = JSON.parse(localStorage.getItem('protein-rows') || '[]'); } catch (e) { rows = []; }
+  const save = () => { try { localStorage.setItem('protein-rows', JSON.stringify(rows)); } catch (e) {} };
+  const num = p => parseFloat(String(p).replace('<', '')) || 0;
+
+  function render(flashLast) {
+    rowsEl.textContent = '';
+    rows.forEach((r, i) => {
+      const tr = document.createElement('tr');
+      if (flashLast && i === rows.length - 1) tr.className = 'new';
+      const a = document.createElement('td'); a.className = 'n'; a.textContent = i + 1;
+      const b = document.createElement('td'); b.className = 'p'; b.textContent = r.p + ' g';
+      const c = document.createElement('td'); c.className = 's'; c.textContent = r.s ? 'per ' + r.s.replace(/(\d) (g|mL|ml|L)\b/g, '$1 $2') : '';
+      const d = document.createElement('td'); d.className = 'd';
+      const x = document.createElement('button'); x.className = 'x'; x.type = 'button'; x.textContent = '×';
+      x.setAttribute('aria-label', 'Remove row ' + (i + 1));
+      x.addEventListener('click', () => { rows.splice(i, 1); save(); render(false); });
+      d.appendChild(x); tr.append(a, b, c, d); rowsEl.appendChild(tr);
+    });
+    const has = rows.length > 0;
+    foot.hidden = !has; empty.hidden = has; clr.hidden = !has;
+    const t = rows.reduce((acc, r) => acc + num(r.p), 0);
+    sum.textContent = (Math.round(t * 10) / 10) + ' g';
+  }
+  let armT = null;
+  clr.addEventListener('click', () => {
+    if (!clr.classList.contains('arm')) {
+      clr.classList.add('arm'); clr.textContent = 'Tap again to clear';
+      clearTimeout(armT); armT = setTimeout(() => { clr.classList.remove('arm'); clr.textContent = 'Clear all'; }, 3000);
+      return;
+    }
+    clearTimeout(armT); clr.classList.remove('arm'); clr.textContent = 'Clear all';
+    rows = []; save(); render(false); lastAdded = null;
+  });
+  render(false);
+
+  /* ---------- feedback ---------- */
+  let actx = null;
+  function beep() {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 1320; g.gain.value = 0.08;
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.09);
+    } catch (e) {}
+    try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+    frameEl.classList.add('hit'); setTimeout(() => frameEl.classList.remove('hit'), 450);
+  }
+  const status = t => { pill.textContent = t; };
+
+  /* ---------- camera ---------- */
+  let stream = null, wake = null;
+  async function startCam() {
+    start.hidden = true; status('Starting camera…');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+      });
+      v.srcObject = stream;
+      await v.play();
+      const tr = stream.getVideoTracks()[0];
+      try { await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+      try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+      beepUnlock();
+      return true;
+    } catch (e) {
+      start.hidden = false;
+      startMsg.textContent = (e && e.name === 'NotAllowedError')
+        ? 'Camera access was blocked. Allow it for this site in your browser settings, then tap Start'
+        : 'Could not open the camera. Tap Start to try again';
+      status('Camera off');
+      return false;
+    }
+  }
+  function beepUnlock() {
+    try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
+  }
+  const camLive = () => stream && stream.getVideoTracks().some(t => t.readyState === 'live') && v.videoWidth > 0;
+
+  /* ---------- frame grabbing ---------- */
+  const work = document.createElement('canvas');
+  const wctx = work.getContext('2d', { willReadFrequently: true });
+  const thumb = document.createElement('canvas'); thumb.width = thumb.height = 24;
+  const tctx = thumb.getContext('2d', { willReadFrequently: true });
+
+  function cropRect() {
+    const vw = v.videoWidth, vh = v.videoHeight, ew = v.clientWidth, eh = v.clientHeight;
+    const s = Math.max(ew / vw, eh / vh), dx = (ew - vw * s) / 2, dy = (eh - vh * s) / 2;
+    const vr = v.getBoundingClientRect(), fr = frameEl.getBoundingClientRect();
+    let sx = (fr.left - vr.left - dx) / s, sy = (fr.top - vr.top - dy) / s, sw = fr.width / s, sh = fr.height / s;
+    sx = Math.max(0, sx); sy = Math.max(0, sy);
+    sw = Math.min(vw - sx, sw); sh = Math.min(vh - sy, sh);
+    return { sx, sy, sw, sh };
+  }
+  function grab() {
+    const { sx, sy, sw, sh } = cropRect();
+    if (sw < 20 || sh < 20) return null;
+    const k = Math.min(2.5, 1200 / sw);
+    work.width = Math.round(sw * k); work.height = Math.round(sh * k);
+    wctx.drawImage(v, sx, sy, sw, sh, 0, 0, work.width, work.height);
+    const img = wctx.getImageData(0, 0, work.width, work.height), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = d[i + 1] = d[i + 2] = g; }
+    wctx.putImageData(img, 0, 0);
+    tctx.drawImage(v, sx, sy, sw, sh, 0, 0, 24, 24);
+    const t = tctx.getImageData(0, 0, 24, 24).data, sig = new Float32Array(576);
+    let mean = 0;
+    for (let i = 0, j = 0; j < 576; i += 4, j++) { sig[j] = t[i] * .3 + t[i + 1] * .59 + t[i + 2] * .11; mean += sig[j]; }
+    mean /= 576; for (let j = 0; j < 576; j++) sig[j] -= mean;
+    return { canvas: work, sig };
+  }
+  function diff(a, b) { let s = 0; for (let j = 0; j < 576; j++) s += Math.abs(a[j] - b[j]); return s / 576; }
+
+  /* ---------- reading loop ---------- */
+  // seek: looking for a label. Needs the same number in 2 of the last 3 reads.
+  // cool: just added. Same number is ignored until the view changes a lot.
+  let mode = 'seek', recent = [], lastAdded = null, capSig = null, worker = null;
+  const SCENE_CHANGE = 22;
+
+  function consensus() {
+    const c = {};
+    for (const r of recent) if (r && r.protein !== null) c[r.protein] = (c[r.protein] || 0) + 1;
+    for (const k in c) if (c[k] >= 2) return k;
+    return null;
+  }
+  function addRow(p, sig) {
+    const s = (recent.slice().reverse().find(r => r && r.protein === p && r.serving) || {}).serving || '';
+    rows.push({ p, s, t: Date.now() }); save(); render(true);
+    lastAdded = p; capSig = sig; mode = 'cool'; recent = [];
+    beep();
+    status('Added ' + p + ' g. Move to the next label');
+  }
+  function handle(res, sig) {
+    if (mode === 'cool') {
+      if (capSig && diff(sig, capSig) > SCENE_CHANGE) { mode = 'seek'; recent = []; status('Hold the next nutrition table in the frame'); return; }
+      recent.push(res); recent = recent.slice(-3);
+      const k = consensus();
+      if (k !== null && k !== lastAdded) addRow(k, sig);
+      return;
+    }
+    recent.push(res); recent = recent.slice(-3);
+    const k = consensus();
+    if (k !== null) { addRow(k, sig); return; }
+    status(res.protein !== null ? 'Reading… ' + res.protein + ' g?' : 'Looking for the protein line…');
+  }
+
+  let looping = false;
+  function kick() { if (!looping && worker) { looping = true; loop(); } }
+  async function loop() {
+    if (document.hidden) { looping = false; return; }
+    if (!camLive()) { setTimeout(loop, 300); return; }
+    try {
+      const g = grab();
+      if (g) {
+        const out = await worker.recognize(g.canvas);
+        handle(parseLabel(out.data.text || ''), g.sig);
+      }
+    } catch (e) { /* skip this frame */ }
+    setTimeout(loop, 80);
+  }
+
+  async function boot() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      start.hidden = false; go.hidden = true;
+      startMsg.textContent = 'This browser cannot open the camera here. Open the page in Safari or Chrome';
+      status('Camera off'); return;
+    }
+    const camOk = startCam();
+    if (!window.Tesseract) { status('Reader failed to load. Check your connection and reload'); return; }
+    status('Loading reader…');
+    try {
+      worker = await Tesseract.createWorker('eng', 1, {
+        workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+        corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',
+        langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',
+        logger: m => { if (m.status && /load|init/i.test(m.status) && m.progress < 1) status('Loading reader ' + Math.round(m.progress * 100) + '%'); }
+      });
+      await worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    } catch (e) { status('Reader failed to load. Check your connection and reload'); return; }
+    if (await camOk) status('Hold a nutrition table in the frame');
+    kick();
+  }
+
+  go.addEventListener('click', async () => { beepUnlock(); if (await startCam()) { status(worker ? 'Hold a nutrition table in the frame' : 'Loading reader…'); kick(); } });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    if (!camLive()) { if (!(await startCam())) return; }
+    try { if (wake === null || wake.released) wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+    kick();
+  });
+  document.addEventListener('pointerdown', beepUnlock, { once: true });
+  boot();
+}
+</script>
+</body>
+</html>
